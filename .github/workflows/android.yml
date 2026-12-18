@@ -46,10 +46,16 @@ jobs:
           ./gradlew --no-daemon assembleDebug -PversionCodeCi=${{ github.run_number }}
           VERSAO=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]*)".*/\1/')
           mkdir -p saida
-          cp app/build/outputs/apk/debug/ContagemEstoque-debug.apk "saida/contagem_estoque-$VERSAO-b${{ github.run_number }}-android.apk"
+          apks=(app/build/outputs/apk/debug/*.apk)
+          if [[ ${#apks[@]} -ne 1 || ! -f "${apks[0]}" ]]; then
+            echo "::error::esperado exatamente 1 APK em app/build/outputs/apk/debug, achei: ${apks[*]}"
+            exit 1
+          fi
+          cp "${apks[0]}" "saida/contagem_estoque-$VERSAO-b${{ github.run_number }}-android.apk"
           echo "versao=$VERSAO" >> "$GITHUB_OUTPUT"
 
       - name: Guardar APK para a loja
+        if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@v6
         with:
           path: saida
@@ -61,6 +67,7 @@ jobs:
 
       - name: Publicar APK para download
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: ContagemEstoque-apk
           path: app/build/outputs/apk/debug/*.apk
