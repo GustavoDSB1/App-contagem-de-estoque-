@@ -8,6 +8,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      versao_base: ${{ steps.apk.outputs.versao }}
+      assinado: ${{ steps.chave.outputs.assinado }}
     steps:
       - uses: actions/checkout@v4
 
@@ -26,6 +29,7 @@ jobs:
       # A chave fica no Secret KEYSTORE_BASE64 (Settings → Secrets and variables → Actions).
       # Sem ela o APK sairia com outra assinatura e o celular não aceitaria a atualização.
       - name: Chave de assinatura
+        id: chave
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
@@ -34,9 +38,22 @@ jobs:
             exit 1
           fi
           echo "$KEYSTORE_BASE64" | tr -d ' \n\r' | base64 -d > app/estoque.keystore
+          echo "assinado=true" >> "$GITHUB_OUTPUT"
 
       - name: Gerar APK
-        run: ./gradlew --no-daemon assembleDebug
+        id: apk
+        run: |
+          ./gradlew --no-daemon assembleDebug -PversionCodeCi=${{ github.run_number }}
+          VERSAO=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]*)".*/\1/')
+          mkdir -p saida
+          cp app/build/outputs/apk/debug/ContagemEstoque-debug.apk "saida/contagem_estoque-$VERSAO-b${{ github.run_number }}-android.apk"
+          echo "versao=$VERSAO" >> "$GITHUB_OUTPUT"
+
+      - name: Guardar APK para a loja
+        uses: actions/cache/save@v6
+        with:
+          path: saida
+          key: loja-android-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Apagar a chave do runner
         if: always()
@@ -48,3 +65,16 @@ jobs:
           name: ContagemEstoque-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+  publicar:
+    needs: build
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.assinado == 'true'
+    permissions:
+      contents: write
+      actions: write
+    uses: GustavoDSB1/guanna-store-modelo/.github/workflows/publicar.yml@main
+    with:
+      nome: Contagem de Estoque
+      versao_base: ${{ needs.build.outputs.versao_base }}
+      package_id: com.estoque.contagem
+    secrets: inherit

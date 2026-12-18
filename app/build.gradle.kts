@@ -12,7 +12,7 @@ android {
         applicationId = "com.estoque.contagem"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        versionCode = (project.findProperty("versionCodeCi") as String?)?.toInt() ?: 1
         versionName = "1.0"
     }
 
